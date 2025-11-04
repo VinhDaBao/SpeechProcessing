@@ -1,10 +1,12 @@
 import tkinter as tk
 from tkinter import messagebox as msb
+from matplotlib import pyplot as plt
 import sounddevice as sd
 from tkinter import *
 import queue
 import soundfile as sf
 import threading
+import numpy as np
 class App(tk.Tk):
     def	__init__(self):
         super().__init__()
@@ -17,8 +19,8 @@ class App(tk.Tk):
 
 
         self.title("Speech Recording")
-        cvs_figure = tk.Canvas(self, width= 600, height= 500, relief=tk.SUNKEN,border= 1)
-        cvs_figure.grid(row=0,rowspan=2, column= 0, padx= 5, pady= 5, sticky="nsew")
+        self.cvs_figure = tk.Canvas(self, width= 600, height= 500, relief=tk.SUNKEN,border= 1)
+        self.cvs_figure.grid(row=0,rowspan=2, column= 0, padx= 5, pady= 5, sticky="nsew")
 
         btn_frame = tk.LabelFrame(self)
         btn_frame.grid(row=0, column=1, padx=5, pady=6, sticky="n")
@@ -55,7 +57,6 @@ class App(tk.Tk):
         #Fit data into queue
     def callback(self, indata, frames, time, status):
         self.q.put(indata.copy())
-        print(self.q)
 
     #Functions to play, stop and record audio
     #The recording is done as a thread to prevent it being the main process
@@ -69,6 +70,24 @@ class App(tk.Tk):
         
             self.recording = False
             msb.showinfo(title="Recording Speech", message="Recording finished")
+            data, samplerate = sf.read('trial.wav')
+            self.cvs_figure.delete("all")
+
+            step = len(data) // self.cvs_figure.winfo_width()
+            points = data[::step]
+            mid_y = self.cvs_figure.winfo_height() // 2 
+            scale_y = mid_y * 0.9
+            for i in range(len(points) - 1):
+                x1 = i
+                y1 = mid_y 
+                x2 = i 
+                y2 = mid_y - points[i] * scale_y
+                self.cvs_figure.create_line(x1, y1, x2, y2, fill="blue")
+
+
+
+            
+
         elif x == 3:
             #To play a recording, it must exist.
             if self.file_exists:
@@ -86,9 +105,9 @@ class App(tk.Tk):
         #Create a file to save the audio
         msb.showinfo(title="Recording Speech", message="Recording Audio. Speak into the mic",icon="info")
         with sf.SoundFile("trial.wav", mode='w', samplerate=44100,
-                            channels=2) as file:
+                            channels=1, subtype='PCM_16', format='WAV') as file:
         #Create an input stream to record audio without a preset time
-                with sd.InputStream(samplerate=44100, channels=2, callback=self.callback):
+                with sd.InputStream(samplerate=44100, channels=1, callback=self.callback):
                     while self.recording == True:
                         #Set the variable to True to allow playing the audio later
                         self.file_exists =True
