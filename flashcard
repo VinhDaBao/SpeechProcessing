@@ -1,0 +1,111 @@
+# app/main.py
+from fastapi import FastAPI, File, UploadFile, HTTPException, Depends
+from pydantic import BaseModel
+import uuid, os
+from typing import List
+from pathlib import Path
+import tempfile
+import asyncio
+import json
+
+# giả sử dùng openai cho embeddings + chat
+import openai
+
+openai.api_key = os.getenv("OPENAI_API_KEY")
+
+app = FastAPI(title="SmartUniversity AI Backend")
+
+DATA_DIR = Path("data")
+DATA_DIR.mkdir(exist_ok=True)
+
+# --- Utils (tối giản) ---
+def pdf_to_text(file_path: str) -> str:
+    # placeholder: dùng pdfplumber hoặc pypdf
+    import pdfplumber
+    text = []
+    with pdfplumber.open(file_path) as pdf:
+        for page in pdf.pages:
+            text.append(page.extract_text() or "")
+    return "\n".join(text)
+
+def chunk_text(text: str, max_chars=3000, overlap=200):
+    chunks = []
+    i = 0
+    while i < len(text):
+        chunk = text[i:i+max_chars]
+        chunks.append(chunk)
+        i += max_chars - overlap
+    return chunks
+
+async def get_embedding(text: str):
+    resp = openai.Embedding.create(model="text-embedding-3-small", input=text)
+    return resp["data"][0]["embedding"]
+
+# --- Models ---
+class ChatRequest(BaseModel):
+    user_id: str
+    message: str
+    top_k: int = 4
+
+# in-memory "vector store" (demo). Replace with Milvus/Pinecone in prod.
+VECTOR_STORE = []  # list of dict: {"id":..., "doc_id":..., "text":..., "embedding": [...]}
+
+@app.post("/upload_pdf")
+async def upload_pdf(file: UploadFile = File(...), user_id: str = "anon"):
+    suffix = Path(file.filename).suffix
+    if suffix.lower() not in [".pdf", ".txt"]:
+        raise HTTPException(status_code=400, detail="Only PDF or TXT supported in demo")
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    content = await file.read()
+    tmp.write(content)
+    tmp.flush()
+    tmp.close()
+    text = pdf_to_text(tmp.name) if suffix.lower() == ".pdf" else content.decode("utf-8")
+    chunks = chunk_text(text)
+    doc_id = str(uuid.uuid4())
+
+    # embed chunks and save to vector store (async)
+    for i, c in enumerate(chunks):
+        emb = await get_embedding(c)
+        VECTOR_STORE.append({"id": f"{doc_id}_{i}", "doc_id": doc_id, "text": c, "embedding": emb})
+    return {"doc_id": doc_id, "num_chunks": len(chunks)}
+
+def cosine_sim(a, b):
+    import math
+    dot = sum(x*y for x,y in zip(a,b))
+    na = math.sqrt(sum(x*x for x in a))
+    nb = math.sqrt(sum(x*x for x in b))
+    return dot / (na*nb + 1e-9)
+
+@app.post("/chat")
+async def chat(req: ChatRequest):
+    # 1) embed query
+    q_emb = await get_embedding(req.message)
+    # 2) retrieve top-k from VECTOR_STORE
+    sims = []
+    for item in VECTOR_STORE:
+        s = cosine_sim(q_emb, item["embedding"])
+        sims.append((s, item))
+    sims.sort(key=lambda x: x[0], reverse=True)
+    top = sims[:req.top_k]
+    context_text = "\n\n---\n\n".join([it["text"] for _, it in top])
+    # 3) build prompt
+    system_prompt = (
+        "You are an academic AI mentor for university students. Use the context to answer. "
+        "If unsure, say you don't know and suggest steps. Provide step-by-step solutions and list sources."
+    )
+    user_prompt = f"Context:\n{context_text}\n\nUser question:\n{req.message}"
+    # 4) call chat model
+    resp = openai.ChatCompletion.create(
+        model="gpt-4o-mini",  # example
+        messages=[
+            {"role":"system","content":system_prompt},
+            {"role":"user","content":user_prompt}
+        ],
+        max_tokens=800,
+        temperature=0.2
+    )
+    answer = resp["choices"][0]["message"]["content"]
+    # attach sources
+    sources = [{"doc_id": it["doc_id"], "snippet": it["text"][:200]} for _, it in top]
+    return {"answer": answer, "sources": sources}

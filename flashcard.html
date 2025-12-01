@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flashcard Web Nâng Cao</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f0f2f5; display: flex; flex-direction: column; align-items: center; padding: 20px;}
+  h1 { color: #333; }
+  #flashcard-container { perspective: 1000px; margin-bottom: 20px; }
+  #flashcard {
+    width: 300px; height: 200px; background: #fff; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; cursor: pointer; box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+    text-align: center; padding: 20px;
+    transform-style: preserve-3d;
+    transition: transform 0.6s;
+    position: relative;
+  }
+  #flashcard.flipped { transform: rotateY(180deg); }
+  .face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; display: flex; align-items: center; justify-content: center; }
+  .back { transform: rotateY(180deg); }
+
+  input, button { padding: 8px; margin: 5px; width: 200px; }
+  #cardsList { margin-top: 20px; max-width: 350px; }
+  .cardItem { background: #fff; padding: 10px; margin: 5px 0; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; }
+  .deleteBtn { background: red; color: #fff; border: none; padding: 5px; border-radius: 5px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1>Flashcard Web</h1>
+
+<div id="flashcard-container">
+  <div id="flashcard">
+    <div class="face front">Nhấn để lật</div>
+    <div class="face back"></div>
+  </div>
+</div>
+
+<input type="text" id="question" placeholder="Câu hỏi">
+<input type="text" id="answer" placeholder="Đáp án">
+<button id="addBtn">Thêm flashcard</button>
+<button id="randomBtn">Học ngẫu nhiên</button>
+
+<div id="cardsList"></div>
+
+<script>
+let flashcards = JSON.parse(localStorage.getItem('flashcards') || '[]');
+let currentIndex = flashcards.length ? 0 : -1;
+let flashcardDiv = document.getElementById('flashcard');
+let frontDiv = flashcardDiv.querySelector('.front');
+let backDiv = flashcardDiv.querySelector('.back');
+let showingAnswer = false;
+
+function updateFlashcard() {
+  if(currentIndex === -1) {
+    frontDiv.textContent = "Nhấn để lật";
+    backDiv.textContent = "";
+    return;
+  }
+  frontDiv.textContent = flashcards[currentIndex].question;
+  backDiv.textContent = flashcards[currentIndex].answer;
+  flashcardDiv.classList.remove('flipped');
+  showingAnswer = false;
+}
+
+flashcardDiv.addEventListener('click', () => {
+  if(currentIndex === -1) return;
+  flashcardDiv.classList.toggle('flipped');
+  showingAnswer = !showingAnswer;
+});
+
+document.getElementById('addBtn').addEventListener('click', () => {
+  const q = document.getElementById('question').value.trim();
+  const a = document.getElementById('answer').value.trim();
+  if(q && a) {
+    flashcards.push({question: q, answer: a});
+    localStorage.setItem('flashcards', JSON.stringify(flashcards));
+    document.getElementById('question').value = '';
+    document.getElementById('answer').value = '';
+    currentIndex = flashcards.length - 1;
+    updateFlashcard();
+    renderCardsList();
+  }
+});
+
+document.getElementById('randomBtn').addEventListener('click', () => {
+  if(flashcards.length === 0) return;
+  currentIndex = Math.floor(Math.random() * flashcards.length);
+  updateFlashcard();
+});
+
+function renderCardsList() {
+  const cardsList = document.getElementById('cardsList');
+  cardsList.innerHTML = '';
+  flashcards.forEach((card, index) => {
+    const div = document.createElement('div');
+    div.className = 'cardItem';
+    div.textContent = card.question;
+    const btn = document.createElement('button');
+    btn.className = 'deleteBtn';
+    btn.textContent = 'Xóa';
+    btn.addEventListener('click', () => {
+      flashcards.splice(index, 1);
+      localStorage.setItem('flashcards', JSON.stringify(flashcards));
+      if(currentIndex >= flashcards.length) currentIndex = flashcards.length -1;
+      updateFlashcard();
+      renderCardsList();
+    });
+    div.appendChild(btn);
+    cardsList.appendChild(div);
+  });
+}
+
+// Khởi tạo
+updateFlashcard();
+renderCardsList();
+</script>
+
+</body>
+</html>
